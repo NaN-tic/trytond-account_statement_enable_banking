@@ -36,7 +36,7 @@ class EnableBankingConfiguration(ModelSingleton, ModelSQL, ModelView):
 
     @classmethod
     def default_date_field(cls):
-        return 'booking_date'
+        return 'value_date'
 
     @classmethod
     def default_offset(cls):
