@@ -250,12 +250,23 @@ class TestBankingReview(unittest.TestCase):
         download([payment('old', -2, 100), payment('too-far', -3, 101),
                 payment('ambiguous', -2, 102), payment('ambiguous-2', -1, 102),
                 payment('two-arrivals', -2, 103), payment('prior', 0, 104),
+                payment('old-booking', 0, 105), payment('reused', -1, -6),
                 previous])
         download([payment('rebooked', 0, 100), payment('far', 0, 101),
                 payment('maybe', 0, 102), payment('arrival-1', -1, 103),
-                payment('arrival-2', 0, 103), previous], review=True)
+                payment('arrival-2', 0, 103), payment('reused', -1, 105),
+                previous], review=True)
         payments = {o.entry_reference: o for o in Origin.find([
                     ('journal', '=', journal.id), ('amount', '>=', 100)])}
+        reused, = Origin.find([('journal', '=', journal.id),
+                ('entry_reference', '=', 'reused'), ('amount', '=', -6)])
+        arrival = payments['reused']
+        self.assertEqual(set(arrival.review_origins),
+            {payments['old-booking'], reused})
+        for origin in (reused, payments['old-booking']):
+            self.assertIn(arrival, origin.review_origins)
+            self.assertEqual(origin.review_state, 'discrepancy')
+        self.assertEqual(arrival.review_state, 'discrepancy')
         for ref, other in [('old', 'rebooked'), ('rebooked', 'old')]:
             self.assertEqual(payments[ref].review_state, 'discrepancy')
             self.assertEqual(list(payments[ref].review_origins),
