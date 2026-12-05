@@ -101,6 +101,7 @@ class TestEnableBankingSynchronization(unittest.TestCase):
                 'booking_date': today,
                 'transaction_date': None,
                 'value_date': today,
+                'creditor_name': 'Supplier',
                 'remittance_information': ['Invoice 123'],
                 }
             debit = dict(credit, entry_reference='debit-1',
@@ -167,7 +168,7 @@ class TestEnableBankingSynchronization(unittest.TestCase):
             changed = dict(credit, entry_reference=today + '.4')
             changed_again = dict(credit, entry_reference=today + '.5')
             other_information = dict(credit, entry_reference='other-information',
-                value_date=(date.today() - timedelta(days=1)).isoformat())
+                creditor_name='Other supplier')
             other_description = dict(credit, entry_reference='other-description',
                 remittance_information=['Invoice 456'])
             response = Mock(status_code=200, json=Mock(return_value={
@@ -278,8 +279,7 @@ class TestEnableBankingSynchronization(unittest.TestCase):
                 booking_date=(date.today() - timedelta(days=1)).isoformat())
             changed_description = dict(credit,
                 remittance_information=['Corrected invoice'])
-            changed_information = dict(credit,
-                value_date=(date.today() - timedelta(days=1)).isoformat())
+            changed_information = dict(credit, creditor_name='Corrected name')
             changed_balance = dict(credit,
                 balance_after_transaction={'amount': '500.00'})
             response = Mock(status_code=200, json=Mock(return_value={
@@ -303,8 +303,8 @@ class TestEnableBankingSynchronization(unittest.TestCase):
                 self.assertEqual(conflicts[1].date,
                     date.today() - timedelta(days=1))
                 self.assertEqual(conflicts[2].description, 'Corrected invoice')
-                self.assertEqual(conflicts[3].information['value_date'],
-                    changed_information['value_date'])
+                self.assertEqual(conflicts[3].information['creditor_name'],
+                    changed_information['creditor_name'])
                 # As in 7.8, a changed running balance alone is not a new
                 # transaction variant.
                 for conflict, label in zip(conflicts,

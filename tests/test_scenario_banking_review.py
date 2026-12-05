@@ -75,7 +75,7 @@ class TestBankingReview(unittest.TestCase):
         Origin = Model.get('account.statement.origin')
         Configuration = Model.get('enable_banking.configuration')
         configuration = Configuration(1)
-        configuration.date_field = 'transaction_date'
+        configuration.date_field = 'value_date'
         configuration.offset = 10
         configuration.save()
 
@@ -90,6 +90,8 @@ class TestBankingReview(unittest.TestCase):
                 }
 
         original = transaction('stable', 10, 'Stable payment')
+        original.update(booking_date=booking_date.isoformat(),
+            value_date=booking_date.isoformat())
         changed = transaction('old-reference', 20, 'Changed reference')
         another_candidate = transaction(
             'another-reference', 20, 'Changed reference')
@@ -113,6 +115,9 @@ class TestBankingReview(unittest.TestCase):
         origins = Origin.find([('journal', '=', journal.id)])
         self.assertEqual(len(origins), 4)
         self.assertEqual({o.review_state for o in origins}, {'pending'})
+        revised_booking = booking_date + timedelta(
+            days=1 if booking_date.day == 1 else -1)
+        original['booking_date'] = revised_booking.isoformat()
         download([original, another_candidate, changed_amount, missing])
         conflicts = Origin.find([
                 ('journal', '=', journal.id),
@@ -122,11 +127,16 @@ class TestBankingReview(unittest.TestCase):
             {'old-reference', 'another-reference'})
         self.assertTrue(all(len(o.review_origins) == 1 for o in conflicts))
         stable, = [o for o in origins if o.entry_reference == 'stable']
+        stable.reload()
+        self.assertEqual(stable.date, stable.value_date)
+        self.assertEqual(stable.value_date, booking_date)
+        self.assertEqual(stable.booking_date, revised_booking)
         line = stable.lines.new()
         line.account = accounts['revenue']
         line.amount = stable.amount
         stable.save()
         stable.click('post')
+        self.assertEqual(stable.lines[0].move.date, revised_booking)
         self.assertEqual(stable.review_state, 'pending')
         download([original, changed, changed_amount, missing])
         self.assertEqual(len(Origin.find([('journal', '=', journal.id)])), 5)
