@@ -91,7 +91,11 @@ class TestEnableBankingSynchronization(unittest.TestCase):
                 'valid_until': datetime.now() + timedelta(days=30),
                 }])
             journal = Journal(journal.id)
-            Journal.write([journal], {'enable_banking_session': session.id})
+            Journal.write([journal], {
+                    'enable_banking_session': session.id,
+                    'synchronize_journal': True,
+                    })
+            self.assertFalse(journal.enable_banking_session_expired)
             today = date.today().isoformat()
             credit = {
                 'entry_reference': 'credit-1',
@@ -124,6 +128,40 @@ class TestEnableBankingSynchronization(unittest.TestCase):
                 Mock(status_code=200, json=Mock(return_value={
                     'transactions': [credit, debit]})),
                 ]
+            expired = Mock(status_code=401, json=Mock(return_value={
+                'error': 'EXPIRED_SESSION'}))
+            with patch(
+                    'trytond.modules.account_statement_enable_banking.'
+                    'journal.get_base_header', return_value={}), patch(
+                    'trytond.modules.account_statement_enable_banking.'
+                    'journal.requests.get', side_effect=[responses[0], expired]):
+                journal._synchronize_statements_enable_banking(automatic=True)
+            self.assertTrue(Journal(journal.id).enable_banking_session_expired)
+            self.assertFalse(Statement.search([('journal', '=', journal.id)]))
+            Synchronize = config.pool.get(
+                'enable_banking.origin_synchronize_statement', type='wizard')
+            wizard = Synchronize(Synchronize.create()[0])
+            self.assertEqual(wizard.transition_start(), 'ask')
+            self.assertEqual(wizard.default_ask([])['journals'], [journal.id])
+            Retrieve = config.pool.get(
+                'enable_banking.retrieve_session', type='wizard')
+            with Transaction().set_context(active_id=journal.id):
+                retrieve = Retrieve(Retrieve.create()[0])
+                self.assertFalse(retrieve.default_start([])[
+                        'enable_banking_session_valid'])
+                self.assertEqual(retrieve.transition_check_session(),
+                    'create_session')
+            renewed, = Session.create([{
+                'session_id': 'renewed-session',
+                'bank': bank.id,
+                'session': session_json,
+                'valid_until': datetime.now() + timedelta(days=30),
+                }])
+            Journal.set_ebsession(renewed)
+            journal = Journal(journal.id)
+            self.assertFalse(journal.enable_banking_session_expired)
+            self.assertEqual(wizard.transition_start(), 'origin')
+
             with patch(
                     'trytond.modules.account_statement_enable_banking.'
                     'journal.get_base_header', return_value={}), patch(

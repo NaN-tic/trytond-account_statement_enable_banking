@@ -30,6 +30,8 @@ class Journal(metaclass=PoolMeta):
                 If(Eval('statement_provider') == 'enable_banking',
                     ('allowed_bank_accounts', '=', Eval('bank_account')), ()),
                 ])
+    enable_banking_session_expired = fields.Boolean(
+        'Session Expired by Bank', readonly=True)
     enable_banking_session_allowed_bank_accounts = fields.Function(
         fields.Many2Many('bank.account', None, None, 'Allowed Bank Accounts',
             context={
@@ -50,6 +52,10 @@ class Journal(metaclass=PoolMeta):
     review_start_date = fields.Date("Review Start Date",
         help="First date to verify. Required before the first review.")
     reviewed_until = fields.Date("Reviewed Until", readonly=True)
+
+    @staticmethod
+    def default_enable_banking_session_expired():
+        return False
 
     @staticmethod
     def default_review_margin_days():
@@ -85,6 +91,7 @@ class Journal(metaclass=PoolMeta):
 
     @fields.depends('enable_banking_session', 'aspsp_name', 'aspsp_country')
     def on_change_enable_banking_session(self):
+        self.enable_banking_session_expired = False
         if self.enable_banking_session:
             if not self.aspsp_name:
                 self.aspsp_name = self.enable_banking_session.aspsp_name
@@ -156,7 +163,8 @@ class Journal(metaclass=PoolMeta):
         for journal in journals:
             journal._synchronize_statements_enable_banking(review=True)
 
-    def _synchronize_statements_enable_banking(self, review=False):
+    def _synchronize_statements_enable_banking(self, review=False,
+            automatic=False):
         if self.statement_provider != 'enable_banking':
             return
         pool = Pool()
@@ -178,7 +186,8 @@ class Journal(metaclass=PoolMeta):
                 gettext('account_statement_enable_banking.msg_no_session'))
 
         if (
-            not self.enable_banking_session.encrypted_session
+            (automatic and self.enable_banking_session_expired)
+            or not self.enable_banking_session.encrypted_session
             or (
                 self.enable_banking_session.valid_until
                 and self.enable_banking_session.valid_until.date() < today)):
@@ -243,9 +252,6 @@ class Journal(metaclass=PoolMeta):
             "date_to": date_to.isoformat(),
             }
 
-        statement = self.create_import_statement(
-            date_from, date_to, review=review)
-
         # Get the data, as we have a limit of transactions every query, we need
         # to do a while loop to get all the transactions
         continuation_key = None
@@ -271,6 +277,16 @@ class Journal(metaclass=PoolMeta):
                                 error_code='N/A',
                                 error_message=str(e)))
                     time.sleep(2 ** retry)
+
+            if automatic and r.status_code == 401:
+                try:
+                    error = r.json()
+                except ValueError:
+                    error = None
+                if (isinstance(error, dict)
+                        and error.get('error') == 'EXPIRED_SESSION'):
+                    Journal.write([self], {'enable_banking_session_expired': True})
+                    return
 
             if r.status_code == 200:
                 response = r.json()
@@ -395,6 +411,8 @@ class Journal(metaclass=PoolMeta):
                         error_code=str(r.status_code),
                         error_message=str(r.text)))
 
+        statement = self.create_import_statement(
+            date_from, date_to, review=review)
         origins = self.import_statement_transactions(
             statement, transactions, review=review)
         self.finish_import_statement(statement, origins)
@@ -416,7 +434,7 @@ class Journal(metaclass=PoolMeta):
                         ('reviewed_until', '!=', None)],
                     ]):
                 cls.__queue__._synchronize_statements_enable_banking(
-                    journal, review=True)
+                    journal, review=True, automatic=True)
 
     @classmethod
     def synchronize_enable_banking_journals(cls):
@@ -433,7 +451,8 @@ class Journal(metaclass=PoolMeta):
                     ('statement_provider', '=', 'enable_banking'),
                     ('company.id', '=', company_id),
                     ]):
-                cls.__queue__._synchronize_statements_enable_banking(journal)
+                cls.__queue__._synchronize_statements_enable_banking(
+                    journal, automatic=True)
 
     @classmethod
     def set_ebsession(cls, eb_session):
