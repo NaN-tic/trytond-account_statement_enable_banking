@@ -12,6 +12,8 @@ this repository contains the full copyright notices and license terms. -->
         <field name="synchronize_journal"/>
         <label name="enable_banking_session"/>
         <field name="enable_banking_session"/>
+        <label name="enable_banking_session_expired"/>
+        <field name="enable_banking_session_expired" colspan="3"/>
         <label name="offset_days_to"/>
         <field name="offset_days_to"/>
         <label name="review_margin_days"/>

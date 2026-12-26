@@ -50,6 +50,10 @@ msgctxt "field:account.statement.journal,enable_banking_session:"
 msgid "Enable Banking Session"
 msgstr "Sesion Enable Banking"
 
+msgctxt "field:account.statement.journal,enable_banking_session_expired:"
+msgid "Session Expired by Bank"
+msgstr "Sesión caducada por el banco"
+
 msgctxt "field:account.statement.journal,enable_banking_session_allowed_bank_accounts:"
 msgid "Allowed Bank Accounts"
 msgstr "Cuentas bancarias permitidas"
