@@ -102,7 +102,8 @@ class RetrieveEnableBankingSession(Wizard):
             raise AccessError(gettext(
                     'account_statement_enable_banking.msg_no_bank_account'))
 
-        if journal.enable_banking_session:
+        if (journal.enable_banking_session
+                and not journal.enable_banking_session_expired):
             # Reauthorize missing or expired sessions.
             eb_session = journal.enable_banking_session
             if eb_session.session and not eb_session.session_expired:
@@ -130,6 +131,7 @@ class RetrieveEnableBankingSession(Wizard):
         valid = (
             journal.enable_banking_session.valid_until.date() >= Date.today()
             if (journal.enable_banking_session
+                and not journal.enable_banking_session_expired
                 and journal.enable_banking_session.valid_until)
             else False)
 
@@ -137,7 +139,7 @@ class RetrieveEnableBankingSession(Wizard):
             'enable_banking_session_valid': valid,
             }
 
-    def transition_check_session(self):
+    def _find_valid_session(self):
         pool = Pool()
         Journal = pool.get('account.statement.journal')
         EBSession = pool.get('enable_banking.session')
@@ -148,34 +150,24 @@ class RetrieveEnableBankingSession(Wizard):
             raise AccessError(gettext(
                     'account_statement_enable_banking.msg_no_bank_account'))
 
-        eb_sessions = EBSession.search([
+        domain = [
             ('bank', '=', journal.bank_account.bank),
             ('allowed_bank_accounts', '=', journal.bank_account),
-            ])
-        eb_session = [ebs for ebs in eb_sessions
-            if ebs.session_expired is False]
-        if eb_session:
+            ]
+        if journal.enable_banking_session_expired:
+            domain.append(('id', '!=', journal.enable_banking_session.id))
+        return next((session for session in EBSession.search(domain)
+                if not session.session_expired), None)
+
+    def transition_check_session(self):
+        if self._find_valid_session():
             return 'select_session'
         return 'create_session'
 
     def default_select_session(self, fields):
-        pool = Pool()
-        Journal = pool.get('account.statement.journal')
-        EBSession = pool.get('enable_banking.session')
-
-        active_id = Transaction().context.get('active_id', None)
-        journal = Journal(active_id) if active_id else None
-        if not journal or not journal.bank_account:
-            return None
-        eb_sessions = EBSession.search([
-            ('bank', '=', journal.bank_account.bank),
-            ('allowed_bank_accounts', '=', journal.bank_account),
-            ])
-        eb_session = [ebs for ebs in eb_sessions
-            if ebs.session_expired is False]
-
+        session = self._find_valid_session()
         return {
-            'found_session': eb_session[0].id if eb_session else None,
+            'found_session': session.id if session else None,
             }
 
     def transition_use_session(self):
@@ -320,10 +312,9 @@ class OriginSynchronizeStatementEnableBanking(Wizard):
                 ('statement_provider', '=', 'enable_banking'),
                 ]):
             eb_session = journal.enable_banking_session
-            if (eb_session is None or (eb_session and (
-                            eb_session.session is None or (
-                                eb_session.valid_until
-                                and eb_session.session_expired)))):
+            if (journal.enable_banking_session_expired
+                    or eb_session is None or eb_session.session is None
+                    or (eb_session.valid_until and eb_session.session_expired)):
                 journal_unsynchronized.append(journal)
         return journal_unsynchronized
 
