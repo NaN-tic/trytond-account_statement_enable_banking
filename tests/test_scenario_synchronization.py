@@ -140,13 +140,13 @@ class TestEnableBankingSynchronization(unittest.TestCase):
             self.assertFalse(Statement.search([('journal', '=', journal.id)]))
             Synchronize = config.pool.get(
                 'enable_banking.origin_synchronize_statement', type='wizard')
-            wizard = Synchronize(Synchronize.create()[0])
+            wizard = Synchronize()
             self.assertEqual(wizard.transition_start(), 'ask')
             self.assertEqual(wizard.default_ask([])['journals'], [journal.id])
             Retrieve = config.pool.get(
                 'enable_banking.retrieve_session', type='wizard')
             with Transaction().set_context(active_id=journal.id):
-                retrieve = Retrieve(Retrieve.create()[0])
+                retrieve = Retrieve()
                 self.assertFalse(retrieve.default_start([])[
                         'enable_banking_session_valid'])
                 self.assertEqual(retrieve.transition_check_session(),
